@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## 1.2.0 (2026-12-04)
+
+### Added
+
+- TUI status panel: `/codex-status` (aliases `/codex-tasks`, `/codex-panel`) and a palette command showing task state, progress, background work, subagents, and results.
+- Shared RPC contract (`./rpc`) exposing task summaries from the server to the TUI.
+- `./tui` and `./rpc` package exports.
+
 ## 1.1.0 (2026-12-04)
 
 ### Changed

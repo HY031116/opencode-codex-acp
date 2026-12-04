@@ -113,6 +113,17 @@ Ask Codex again on cdx_xxx: translate your previous answer into Chinese.
 Is that Codex task done? Include its subagent states.
 ```
 
+## TUI status panel
+
+The package includes a TUI part with a status panel command (restart OpenCode once so the CLI loads the TUI part; `/reload` only reloads the server):
+
+- Search **Codex 任务状态面板** in the command palette
+- Or type `/codex-status` (aliases: `/codex-tasks`, `/codex-panel`)
+
+The panel shows every Codex task with state, elapsed time, ACP version, recent progress, background work, Codex subagents, errors, and the full result. Data comes from the same server RPC as the `codex_status` tool.
+
+> If you use OpenCode Desktop instead of the terminal, let me know and I can add a GUI panel as well.
+
 ## Tool parameters
 
 | Tool | Parameter | Description |

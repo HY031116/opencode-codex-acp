@@ -648,7 +648,46 @@ export default {
       })
     })
 
+    function taskSummaries() {
+      return [...tasks.values()]
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .map((task) => ({
+          id: task.id,
+          status: task.status,
+          elapsed: formatDuration((task.finishedAt ?? Date.now()) - task.startedAt),
+          sessionID: task.sessionID ?? "",
+          cwd: task.cwd,
+          protocolVersion: String(task.protocolVersion ?? ""),
+          agentState: task.agentState ?? "",
+          stopReason: task.stopReason ?? "",
+          error: task.error ?? "",
+          answer: task.chunks.join("").trim(),
+          progress: [...task.progress],
+          background: task.background.map((item) => item.type ?? String(item)),
+          subagents: [...task.subagents.entries()].map(([id, info]) => ({
+            id,
+            title: info.title ?? "",
+            state: info.state ?? "",
+          })),
+        }))
+    }
+
+    let rpcRegistration
+    try {
+      const [{ Rpc }, { defineCodexRpc }] = await Promise.all([
+        import("@opencode/plugin/rpc"),
+        import("./rpc.js"),
+      ])
+      const CodexRpc = defineCodexRpc(Rpc)
+      rpcRegistration = await ctx.rpc.register(CodexRpc, {
+        list: async () => ({ tasks: taskSummaries() }),
+      })
+    } catch (error) {
+      console.error(`[${PLUGIN_ID}] RPC registration unavailable: ${error.message}`)
+    }
+
     return () => {
+      if (rpcRegistration) void rpcRegistration.dispose()
       for (const task of tasks.values()) closeTaskSession(task)
       tasks.clear()
     }

@@ -118,6 +118,17 @@ opencode plugin list
 Codex 那个任务跑完了吗？把它的子代理状态也列出来。
 ```
 
+## TUI 状态面板
+
+插件带 TUI 部分，在终端界面里提供一个状态面板命令（需要重启 OpenCode 让 CLI 加载 TUI 部分；`/reload` 只重载服务端）：
+
+- 命令面板里搜索 **Codex 任务状态面板**
+- 或直接输入 `/codex-status`（别名 `/codex-tasks`、`/codex-panel`）
+
+面板会显示所有 Codex 任务的状态、耗时、ACP 版本、最近进度、后台工作、Codex 子代理、错误和完整结果。数据来自服务端 RPC，和 `codex_status` 工具一致。
+
+> 如果使用 OpenCode Desktop 而不是终端，告诉我，我可以再加一个 GUI 面板。
+
 ## 工具参数
 
 | 工具 | 参数 | 说明 |
