@@ -2,78 +2,73 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![OpenCode](https://img.shields.io/badge/OpenCode-v2-00B3B8)](https://opencode.ai)
-[![ACP](https://img.shields.io/badge/ACP-v1-blueviolet)](https://agentclientprotocol.com)
+[![ACP v2](https://img.shields.io/badge/ACP-v2-blueviolet)](https://agentclientprotocol.com/protocol/v2/overview)
 
-让 [OpenCode](https://opencode.ai) 指挥 [OpenAI Codex](https://github.com/openai/codex) 协作的插件。
+让 [OpenCode](https://opencode.ai) 指挥 [OpenAI Codex](https://github.com/openai/codex) 协作的插件，基于最新的 **Agent Client Protocol v2**。
 
 [English README](README.en.md) · [变更记录](CHANGELOG.md)
 
 ## 它解决什么问题
 
-OpenCode 自带的 `opencode acp` 是让 **OpenCode 当 agent**，供 Zed 这类客户端调用。但如果你想在 OpenCode 里让模型把任务交给 Codex，缺的是反方向的一条链路：**OpenCode 当 ACP 客户端，Codex 当 agent**。
+OpenCode 自带的 `opencode acp` 是让 **OpenCode 当 agent**，供 Zed 这类客户端调用。本插件补上反方向：**OpenCode 当 ACP 客户端，Codex 当 agent**。
 
-本插件补上这条链路：它启动本地 `codex-acp` 适配器，把任务发进一个独立的 Codex 会话，再把 Codex 的回答、工具进度和权限请求带回 OpenCode。
+插件启动本地 `codex-acp` 适配器，使用 ACP v2 语义：
+
+- `session/prompt` 只表示消息已插入，**完成**靠 `state_update: idle` + `stopReason` 判定；
+- `state_update.background` 上报 Codex 的后台终端/工具调用/子会话；
+- Codex 派生的 agent 以原生 `subagent_update` 子会话形式上报；
+- 适配器不支持 v2 时自动回退到 ACP v1（此时按 prompt 响应判定完成）。
 
 ```text
-OpenCode 模型
-    │  调用 codex_delegate
-    ▼
-插件（ACP 客户端）
-    │  stdio / NDJSON JSON-RPC
-    ▼
-codex-acp 适配器 ──► Codex CLI ──► 读写文件 / 执行命令 / 回答问题
-    │  agent_message_chunk / tool_call / request_permission
-    ▼
-结果回到 OpenCode 会话
+OpenCode 模型 ──codex_delegate──► 插件（ACP 客户端，后台任务） ──stdio JSON-RPC──► codex-acp ──► Codex
+                                        │  state_update: running / idle
+                                        │  subagent_update / background / permission
+                                        ▼
+                              完成消息注入 OpenCode 会话
 ```
 
-## 特性
+## 能力
 
-- **工具 `codex_delegate`**：模型按需委托任务，拿到 Codex 的完整回答。
-- **子代理 `codex`**：专门的转发代理，适合用 `@codex` 或子代理方式调用。
-- **权限转发**：Codex 的文件/命令权限请求走 OpenCode 的权限系统，可逐次确认或统一放行。
-- **进度可见**：Codex 的工具调用标题会作为 OpenCode 工具进度显示。
-- **安全边界**：Codex 的文件读写被限制在指定工作目录内；取消会话会一并结束适配器子进程。
-- **超时与取消**：默认 10 分钟超时，中断 OpenCode 会话会发送 `session/cancel`。
-- **零第三方依赖**：只用 Node 内置模块实现 ACP v1 客户端。
+| 类型 | 名称 | 用途 |
+| --- | --- | --- |
+| 工具 | `codex_delegate` | 提交任务，立即返回任务 ID，Codex 后台执行 |
+| 工具 | `codex_status` | 查询状态、耗时、后台工作、Codex 子代理和结果 |
+| 工具 | `codex_send` | 对同一 Codex 会话继续追问（保留上下文） |
+| 工具 | `codex_cancel` | 取消运行中的任务 |
+| 子代理 | `codex` | 转发任务给 `codex_delegate`，并把完成消息原样回传 |
+
+任务完成后会有一条 `[Codex 后台任务 ...]` 消息注入发起会话，模型据此向你汇报结果，不需要轮询。
 
 ## 前置条件
 
 | 要求 | 说明 |
 | --- | --- |
-| OpenCode v2 | 使用 V2 插件 API，V1 插件 API 不兼容 |
-| Node.js | 运行 `codex-acp` 需要；建议 Node 20+ |
-| `codex-acp` | 本地可执行文件，见下方安装步骤 |
-| Codex 登录 | ChatGPT 订阅登录，或 `CODEX_API_KEY` / `OPENAI_API_KEY` |
+| OpenCode v2 | 使用 V2 插件 API，V1 不兼容 |
+| Node.js | 运行 `codex-acp` 需要，建议 Node 20+ |
+| `codex-acp` | 本地可执行文件，见下方安装 |
+| Codex 登录 | ChatGPT 登录，或 `CODEX_API_KEY` / `OPENAI_API_KEY` |
+
+插件零第三方依赖，只用 Node 内置模块实现 ACP 客户端。
 
 ## 快速开始
 
-### 1. 安装并登录 Codex 适配器
+### 1. 安装并登录适配器
 
 ```bash
 npm install -g @agentclientprotocol/codex-acp
 codex-acp --version
 ```
 
-登录二选一：
+登录方式二选一：
 
 ```bash
-# 方式 A：ChatGPT 订阅
-codex login
-
-# 方式 B：API Key
-export CODEX_API_KEY=sk-...    # Windows PowerShell: $env:CODEX_API_KEY="sk-..."
-```
-
-验证适配器可用：
-
-```bash
-codex-acp --version
+codex login                       # ChatGPT 订阅
+export CODEX_API_KEY=sk-...       # PowerShell: $env:CODEX_API_KEY="sk-..."
 ```
 
 ### 2. 安装插件
 
-**方式 A：克隆到全局插件目录（推荐）**
+克隆到全局插件目录（推荐，OpenCode 自动发现并热加载）：
 
 ```bash
 git clone https://github.com/HY031116/opencode-codex-acp.git \
@@ -87,17 +82,7 @@ git clone https://github.com/HY031116/opencode-codex-acp.git `
   "$env:USERPROFILE\.config\opencode\plugins\codex-acp"
 ```
 
-OpenCode 会自动发现 `~/.config/opencode/plugins/` 下的目录并热加载，不需要改配置文件。
-
-**方式 B：让 OpenCode 管理 Git 插件**
-
-```bash
-opencode plugin add github:HY031116/opencode-codex-acp
-```
-
-**方式 C：显式配置**
-
-见 [`examples/opencode.jsonc`](examples/opencode.jsonc)。这种情况下请把仓库放在自动发现路径之外（例如 `~/opencode-codex-acp`），避免重复加载。
+其他方式：`opencode plugin add github:HY031116/opencode-codex-acp`，或参考 [`examples/opencode.jsonc`](examples/opencode.jsonc) 显式配置。
 
 ### 3. 验证
 
@@ -105,40 +90,52 @@ opencode plugin add github:HY031116/opencode-codex-acp
 opencode plugin list
 ```
 
-然后在 OpenCode 里说一句：“让 Codex 只回复 PONG，不要调用任何工具。” 正常会看到返回 `PONG`。
+在 OpenCode 里说：“让 Codex 只回复 PONG，不要调用工具。” 会先拿到任务 ID，几秒后收到带 `PONG` 的完成消息。
 
 ## 使用示例
 
-直接在对话里提出需求，模型自行决定是否委托：
-
 ```text
-让 Codex 独立审查一下当前未提交的改动，只报告真正的问题。
+让 Codex 审查当前未提交的改动，只报告真正的问题。
 ```
 
 ```text
 让 Codex 用另一种实现写一个函数，把结果贴回来，不要改我的文件。
 ```
 
-也可以显式使用子代理：
-
 ```text
 @codex 阅读 src/auth.ts，解释登录流程，并列出可能的安全问题。
 ```
 
+追问同一个任务（先问模型要任务 ID，或用 `codex_status` 查）：
+
+```text
+请基于 cdx_xxx 继续问 Codex：把刚才的回答改成中文。
+```
+
+状态查询：
+
+```text
+Codex 那个任务跑完了吗？把它的子代理状态也列出来。
+```
+
 ## 工具参数
 
-| 参数 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `task` | string | 是 | 交给 Codex 的完整任务或问题 |
-| `cwd` | string | 否 | 绝对工作目录；默认当前 OpenCode 会话目录 |
-| `mode` | enum | 否 | `read-only` / `workspace-write` / `agent` / `agent-full-access` |
-| `timeoutMs` | number | 否 | 1000–3600000，默认 600000（10 分钟） |
+| 工具 | 参数 | 说明 |
+| --- | --- | --- |
+| `codex_delegate` | `task` (必填) | 交给 Codex 的完整任务/问题 |
+| | `cwd` | 绝对工作目录，默认当前 OpenCode 会话目录 |
+| | `mode` | `read-only` / `workspace-write` / `agent` / `agent-full-access` |
+| | `timeoutMs` | 1000–3600000，默认 600000 |
+| `codex_status` | `taskId` | 指定任务则显示完整结果；省略则列出本会话任务 |
+| | `all` | 列出所有会话的任务 |
+| `codex_send` | `taskId`, `message` | 对已完成的任务继续追问，复用同一 Codex 会话 |
+| `codex_cancel` | `taskId` | 取消运行中的任务 |
 
-> 每次调用都会创建**新的 Codex 会话**，不会沿用上一次的上下文。需要背景信息时请写进 `task`。
+> 每次 `codex_delegate` 创建新会话且不继承上下文；需要连续对话请用 `codex_send`。
 
 ## 配置
 
-环境变量（需在 OpenCode 服务启动前设置；后台服务不会读取新 shell 的环境变量）：
+环境变量（在 OpenCode 服务启动前设置；后台服务不会读取新 shell 的变量）：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -146,11 +143,11 @@ opencode plugin list
 | `CODEX_ACP_ARGS` | 空 | 附加参数，空格分隔 |
 | `CODEX_ACP_APPROVAL` | `ask` | `ask` 转发权限请求给 OpenCode；`auto` 全部允许 |
 | `CODEX_ACP_TIMEOUT_MS` | `600000` | 默认超时（毫秒） |
-| `CODEX_ACP_DEBUG` | 未设置 | `1` 时把适配器 stderr 写入 OpenCode 日志 |
+| `CODEX_ACP_DEBUG` | 未设置 | `1` 把适配器 stderr 写入 OpenCode 日志 |
 
-使用 `plugins` 显式加载时可传同名 options（`command` / `args` / `approval` / `timeoutMs` / `env`），`ctx.options` 优先于环境变量。
+通过 `plugins` 显式加载时可传同名 options（`command` / `args` / `approval` / `timeoutMs` / `env`），`ctx.options` 优先。
 
-用 npx 运行适配器的例子：
+用 npx 运行适配器：
 
 ```jsonc
 {
@@ -160,8 +157,7 @@ opencode plugin list
       "options": {
         "command": "npx",
         "args": ["-y", "@agentclientprotocol/codex-acp"],
-        "approval": "ask",
-        "timeoutMs": 600000
+        "approval": "ask"
       }
     }
   ]
@@ -170,7 +166,7 @@ opencode plugin list
 
 ## 权限与安全
 
-Codex 发起的工具权限请求会被转成 OpenCode 的 `codex` action，走正常权限流程：
+Codex 的权限请求会转成 OpenCode 的 `codex` action（兼容 ACP v2 的 `subject.tool_call` 和 v1 的 `toolCall`）：
 
 ```jsonc
 {
@@ -181,31 +177,32 @@ Codex 发起的工具权限请求会被转成 OpenCode 的 `codex` action，走�
 }
 ```
 
-- OpenCode 默认基础策略是 `{ "action": "*", "resource": "*", "effect": "allow" }`，所以不配置时权限请求会自动放行。
-- 加上上面的规则后每次都会询问；`approval: "auto"` 会完全绕过询问，请只在可信环境使用。
-- Codex 通过 `fs/read_text_file` / `fs/write_text_file` 访问文件时，路径会被限制在会话 `cwd` 内，越界请求直接报错。
-- 插件不会保存 API Key；认证完全交给 `codex-acp` 和 Codex 自身。
+- OpenCode 默认基础策略允许所有 action，不配置时 Codex 权限请求会自动放行；加上面规则才能每次询问。
+- `approval: "auto"` 完全绕过询问，请只在可信环境使用。
+- v1 回退时，Codex 的 `fs/read_text_file` / `fs/write_text_file` 路径被限制在会话 `cwd` 内；v2 下文件由 Codex 在自己的沙箱内处理。
+- 插件不保存 API Key；认证交给 `codex-acp`。
+- 取消任务时按 v2 规范发送 `session/cancel`（通知）并关闭会话；插件卸载会清理所有适配器进程。
 
 ## 故障排查
 
 | 现象 | 处理 |
 | --- | --- |
-| 找不到 `codex_delegate` 工具 | 确认插件目录里有 `index.js`，执行 `/reload` 或 `opencode service restart` |
-| `codex-acp exited` | 终端直接运行 `codex-acp`，确认已安装且已登录；错误信息会附带 stderr |
-| 认证失败 | 设置 `CODEX_API_KEY` / `OPENAI_API_KEY`，或执行 `codex login` |
-| 调用一直超时 | 调大 `timeoutMs` 或 `CODEX_ACP_TIMEOUT_MS` |
-| 想看协议原始报文 | 设置 `CODEX_ACP_DEBUG=1` 后重启 OpenCode 服务 |
-| Codex 改到了工作区外的文件 | 不要使用 `agent-full-access`；保持 `cwd` 明确并配合权限规则 |
+| 找不到 `codex_delegate` 等工具 | 确认插件目录有 `index.js`，执行 `/reload` 或 `opencode service restart` |
+| 任务一直显示运行中 | 用 `codex_status <taskId>` 看是否卡在权限请求或后台工作；必要时 `codex_cancel` |
+| `codex-acp exited` | 终端直接运行 `codex-acp` 检查安装与登录；错误信息附带 stderr |
+| 认证失败 | 设置 `CODEX_API_KEY` / `OPENAI_API_KEY` 或执行 `codex login` |
+| 一直超时 | 调大 `timeoutMs` 或 `CODEX_ACP_TIMEOUT_MS` |
+| 想看协议报文 | 设置 `CODEX_ACP_DEBUG=1` 后重启 OpenCode 服务 |
+| 会话过期无法追问 | 重新 `codex_delegate`；空闲 30 分钟或超过 8 个会话后会自动回收 |
 
 ## 目录结构
 
 ```text
 .
-├── index.js          # 插件入口：工具、子代理、权限与进度处理
-├── acp-client.js     # 最小 ACP v1 stdio 客户端
+├── index.js          # 插件入口：四个工具、子代理、任务注册表、状态机
+├── acp-client.js     # ACP v2（含 v1 回退）stdio 客户端
 ├── package.json
-├── examples/
-│   └── opencode.jsonc
+├── examples/opencode.jsonc
 ├── README.md
 ├── README.en.md
 ├── CHANGELOG.md
@@ -221,7 +218,7 @@ node --check index.js
 node --check acp-client.js
 ```
 
-改动保存后 OpenCode 会自动热加载；必要时用 `/reload`。欢迎提交 issue 和 PR。
+改动保存后 OpenCode 自动热加载，必要时 `/reload`。欢迎 issue 和 PR。
 
 ## 许可证
 

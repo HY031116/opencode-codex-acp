@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here.
 
+## 1.1.0 (2026-12-04)
+
+### Changed
+
+- Upgraded from ACP v1 to **ACP v2** with automatic v1 fallback.
+- Completion is now detected from `state_update: idle` + `stopReason` instead of the `session/prompt` response; prompts carry an `idempotencyKey`.
+- `session/cancel` now follows the v2 notification form; `session/close` is used when recycling sessions.
+- Mode changes use `session/set_config_option` on v2.
+
+### Added
+
+- Native `subagent_update` child sessions are tracked and shown in `codex_status`.
+- `state_update.background` work is reported in task status.
+- `codex_status`, `codex_send`, and `codex_cancel` tools for background task observability and control.
+- Task results are injected back into the originating OpenCode session as synthetic messages on completion.
+- Session reuse for follow-ups, with idle/live-session recycling.
+- Updated Chinese and English documentation for v2 collaboration.
+
 ## 1.0.0 (2026-12-04)
 
 ### Added

@@ -2,40 +2,42 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![OpenCode](https://img.shields.io/badge/OpenCode-v2-00B3B8)](https://opencode.ai)
-[![ACP](https://img.shields.io/badge/ACP-v1-blueviolet)](https://agentclientprotocol.com)
+[![ACP v2](https://img.shields.io/badge/ACP-v2-blueviolet)](https://agentclientprotocol.com/protocol/v2/overview)
 
-An [OpenCode](https://opencode.ai) plugin that lets the model delegate work to [OpenAI Codex](https://github.com/openai/codex) over the Agent Client Protocol.
+An [OpenCode](https://opencode.ai) plugin that lets the model delegate work to [OpenAI Codex](https://github.com/openai/codex) over the **Agent Client Protocol v2**.
 
 [中文 README](README.md) · [Changelog](CHANGELOG.md)
 
 ## Why
 
-OpenCode's built-in `opencode acp` makes **OpenCode an agent** for editors like Zed. The opposite direction is missing: using Codex as an agent from inside OpenCode.
+OpenCode's built-in `opencode acp` makes **OpenCode an agent** for editors like Zed. This plugin fills the opposite direction: **OpenCode becomes the ACP client**, and Codex is the agent.
 
-This plugin fills that gap. It acts as an **ACP client**, spawns the local `codex-acp` adapter, delegates tasks into a fresh Codex session, and streams answers, tool progress, and permission requests back into OpenCode.
+It speaks ACP v2 semantics:
+
+- `session/prompt` returns on **message insertion**, not completion. Completion arrives as `state_update` with `state: "idle"` and a `stopReason`.
+- `state_update.background` reports detached terminals, tool calls, and child sessions.
+- Codex subagents are exposed as native `subagent_update` child sessions.
+- Falls back to ACP v1 when the adapter does not support v2 (v1 uses the prompt response as completion).
 
 ```text
-OpenCode model
-    │  calls codex_delegate
-    ▼
-Plugin (ACP client)
-    │  stdio / NDJSON JSON-RPC
-    ▼
-codex-acp adapter ──► Codex CLI ──► read/write files, run commands, answer
-    │  agent_message_chunk / tool_call / request_permission
-    ▼
-Answer returns to the OpenCode session
+OpenCode model ──codex_delegate──► Plugin (ACP client, background task) ──stdio JSON-RPC──► codex-acp ──► Codex
+                                        │  state_update: running / idle
+                                        │  subagent_update / background / permission
+                                        ▼
+                          completion injected into the OpenCode session
 ```
 
-## Features
+## What you get
 
-- **`codex_delegate` tool** — hand a task to Codex and get its full answer.
-- **`codex` subagent** — a dedicated dispatcher that relays the task verbatim.
-- **Permission forwarding** — Codex permission requests go through OpenCode's permission system.
-- **Visible progress** — Codex tool-call titles show as OpenCode tool progress.
-- **Safety bounds** — file operations are confined to the chosen working directory; cancelling the session kills the adapter process.
-- **Timeout and cancellation** — 10-minute default, `session/cancel` on session interrupt.
-- **Zero third-party dependencies** — a minimal ACP v1 client built on Node built-ins.
+| Kind | Name | Purpose |
+| --- | --- | --- |
+| Tool | `codex_delegate` | Submit a task, return a task ID immediately, run Codex in the background |
+| Tool | `codex_status` | Query state, elapsed time, background work, Codex subagents, and the result |
+| Tool | `codex_send` | Follow up on the same Codex session (context preserved) |
+| Tool | `codex_cancel` | Cancel a running task |
+| Agent | `codex` | Dispatcher that relays the task and the final answer |
+
+When a task finishes, a `[Codex 后台任务 ...]` message is injected into the originating session so the model can report it without polling.
 
 ## Requirements
 
@@ -43,8 +45,10 @@ Answer returns to the OpenCode session
 | --- | --- |
 | OpenCode v2 | Uses the V2 plugin API; V1 is not compatible |
 | Node.js | Needed by `codex-acp`; Node 20+ recommended |
-| `codex-acp` | Locally executable adapter, see below |
+| `codex-acp` | Local adapter, see installation below |
 | Codex auth | ChatGPT sign-in, `CODEX_API_KEY`, or `OPENAI_API_KEY` |
+
+Zero third-party dependencies — only Node built-ins.
 
 ## Quick start
 
@@ -55,7 +59,7 @@ npm install -g @agentclientprotocol/codex-acp
 codex-acp --version
 ```
 
-Sign in either with ChatGPT (`codex login`) or an API key:
+Sign in with ChatGPT (`codex login`) or an API key:
 
 ```bash
 export CODEX_API_KEY=sk-...   # PowerShell: $env:CODEX_API_KEY="sk-..."
@@ -63,7 +67,7 @@ export CODEX_API_KEY=sk-...   # PowerShell: $env:CODEX_API_KEY="sk-..."
 
 ### 2. Install the plugin
 
-**A. Clone into the global plugin directory (recommended)**
+Clone into the global plugin directory (OpenCode discovers it automatically):
 
 ```bash
 git clone https://github.com/HY031116/opencode-codex-acp.git \
@@ -77,17 +81,7 @@ git clone https://github.com/HY031116/opencode-codex-acp.git `
   "$env:USERPROFILE\.config\opencode\plugins\codex-acp"
 ```
 
-OpenCode discovers directories under `~/.config/opencode/plugins/` automatically and hot-reloads them. No config edit needed.
-
-**B. Let OpenCode manage it as a Git plugin**
-
-```bash
-opencode plugin add github:HY031116/opencode-codex-acp
-```
-
-**C. Explicit configuration**
-
-See [`examples/opencode.jsonc`](examples/opencode.jsonc). Keep the repo outside the auto-discovered path in this case to avoid duplicate loading.
+Alternatives: `opencode plugin add github:HY031116/opencode-codex-acp`, or the explicit config in [`examples/opencode.jsonc`](examples/opencode.jsonc).
 
 ### 3. Verify
 
@@ -95,7 +89,7 @@ See [`examples/opencode.jsonc`](examples/opencode.jsonc). Keep the repo outside 
 opencode plugin list
 ```
 
-Then ask OpenCode: "Ask Codex to reply with exactly PONG and use no tools." You should get `PONG` back.
+Ask OpenCode: "Have Codex reply with exactly PONG and use no tools." You get a task ID first, then a completion message with `PONG`.
 
 ## Usage examples
 
@@ -111,16 +105,28 @@ Ask Codex for an alternative implementation of this function, paste the result b
 @codex Read src/auth.ts, explain the login flow, and list possible security issues.
 ```
 
+```text
+Ask Codex again on cdx_xxx: translate your previous answer into Chinese.
+```
+
+```text
+Is that Codex task done? Include its subagent states.
+```
+
 ## Tool parameters
 
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `task` | string | yes | Full task or question for Codex |
-| `cwd` | string | no | Absolute working directory; defaults to the current OpenCode location |
-| `mode` | enum | no | `read-only` / `workspace-write` / `agent` / `agent-full-access` |
-| `timeoutMs` | number | no | 1000–3600000, default 600000 (10 min) |
+| Tool | Parameter | Description |
+| --- | --- | --- |
+| `codex_delegate` | `task` (required) | Full task or question for Codex |
+| | `cwd` | Absolute working directory; defaults to the current OpenCode location |
+| | `mode` | `read-only` / `workspace-write` / `agent` / `agent-full-access` |
+| | `timeoutMs` | 1000–3600000, default 600000 |
+| `codex_status` | `taskId` | Show full result for one task; omit to list this session's tasks |
+| | `all` | List tasks from all sessions |
+| `codex_send` | `taskId`, `message` | Follow up on a completed task, reusing the same Codex session |
+| `codex_cancel` | `taskId` | Cancel a running task |
 
-> Each call creates a **new Codex session** with no prior context. Include background in `task`.
+> Each `codex_delegate` creates a fresh session with no prior context. Use `codex_send` for a continuing conversation.
 
 ## Configuration
 
@@ -136,7 +142,7 @@ Environment variables (set before the OpenCode service starts; a running backgro
 
 When loaded via `plugins`, the same values can be passed as options (`command`, `args`, `approval`, `timeoutMs`, `env`); `ctx.options` takes precedence.
 
-Example using npx:
+Example with npx:
 
 ```jsonc
 {
@@ -155,7 +161,7 @@ Example using npx:
 
 ## Permissions and safety
 
-Codex permission requests are mapped to OpenCode's `codex` action:
+Codex permission requests map to OpenCode's `codex` action (both ACP v2 `subject.tool_call` and v1 `toolCall` are handled):
 
 ```jsonc
 {
@@ -166,21 +172,23 @@ Codex permission requests are mapped to OpenCode's `codex` action:
 }
 ```
 
-- OpenCode's default base policy allows everything, so requests are auto-approved unless you add a rule.
+- OpenCode's default base policy allows all actions, so requests are auto-approved unless you add a rule.
 - `approval: "auto"` bypasses prompts entirely — only use it in trusted environments.
-- `fs/read_text_file` and `fs/write_text_file` paths are confined to the session `cwd`; out-of-workspace access fails.
-- The plugin never stores API keys; authentication belongs to `codex-acp`.
+- On the v1 fallback, `fs/read_text_file` and `fs/write_text_file` paths are confined to the session `cwd`; on v2 Codex handles files in its own sandbox.
+- No API keys are stored by the plugin; authentication belongs to `codex-acp`.
+- Cancellation sends `session/cancel` as a notification (v2) and closes the session; plugin unload cleans up adapter processes.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `codex_delegate` is missing | Ensure `index.js` exists, then run `/reload` or `opencode service restart` |
-| `codex-acp exited` | Run `codex-acp` in a terminal to check installation and auth; stderr is included in the error |
+| Tools missing | Ensure `index.js` exists, then `/reload` or `opencode service restart` |
+| Task stuck running | Use `codex_status <taskId>` to see if it waits on permission or background work; then `codex_cancel` |
+| `codex-acp exited` | Run `codex-acp` in a terminal to check installation/auth; stderr is included |
 | Auth failure | Set `CODEX_API_KEY` / `OPENAI_API_KEY` or run `codex login` |
 | Constant timeouts | Increase `timeoutMs` or `CODEX_ACP_TIMEOUT_MS` |
 | Raw protocol needed | Set `CODEX_ACP_DEBUG=1` and restart the OpenCode service |
-| Edits outside the workspace | Avoid `agent-full-access`; set an explicit `cwd` and permission rules |
+| Session expired for follow-up | Submit a new `codex_delegate`; idle sessions are recycled after 30 minutes or 8 live sessions |
 
 ## Development
 

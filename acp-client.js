@@ -1,13 +1,20 @@
 /**
- * Minimal ACP (Agent Client Protocol) v1 client over stdio.
+ * Minimal ACP client over stdio (newline-delimited JSON-RPC 2.0).
  *
- * We deliberately avoid @agentclientprotocol/sdk here: plugins live in the
- * global OpenCode config where dependency resolution is not guaranteed, and
- * the ACP stdio transport is just newline-delimited JSON-RPC 2.0.
+ * Prefers ACP v2 (protocolVersion 2) and falls back to v1 when the adapter
+ * does not support it. The main difference that matters here:
+ *   - v1: session/prompt response means the turn finished.
+ *   - v2: session/prompt response only means the user message was inserted;
+ *         completion arrives as a `state_update` with `state: "idle"`.
+ *         Background work is reported in `state_update.background`, and
+ *         Codex subagents arrive as `subagent_update` child sessions.
+ *
+ * No third-party dependencies: only Node built-ins.
  */
 import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 
-const PROTOCOL_VERSION = 1
+const PROTOCOL_VERSION = 2
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message
@@ -27,6 +34,8 @@ export class AcpClient {
     this.cwd = options.cwd
     this.env = options.env ?? {}
     this.onUpdate = options.onUpdate ?? (() => {})
+    this.onState = options.onState ?? (() => {})
+    this.onSubagent = options.onSubagent ?? (() => {})
     this.onPermission = options.onPermission ?? (async () => ({
       outcome: "selected",
       optionId: "allow_once",
@@ -41,7 +50,12 @@ export class AcpClient {
     this.pending = new Map()
     this.nextId = 1
     this.sessionId = undefined
+    this.protocolVersion = undefined
     this.closed = false
+  }
+
+  get isV2() {
+    return (this.protocolVersion ?? PROTOCOL_VERSION) >= 2
   }
 
   start() {
@@ -50,7 +64,6 @@ export class AcpClient {
       env: { ...process.env, ...this.env },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      // npm shims on Windows are .cmd/.ps1 scripts and need a shell.
       shell: process.platform === "win32",
     })
 
@@ -61,8 +74,8 @@ export class AcpClient {
       while (index !== -1) {
         const line = this.buffer.slice(0, index)
         this.buffer = this.buffer.slice(index + 1)
-        if (line.trim()) this._handleLine(line)
         index = this.buffer.indexOf("\n")
+        if (line.trim()) this._handleLine(line)
       }
     })
 
@@ -128,6 +141,7 @@ export class AcpClient {
   }
 
   async _handleIncoming(message) {
+    const sessionId = message.params?.sessionId
     const reply = (result) => {
       try {
         this._send({ jsonrpc: "2.0", id: message.id, result })
@@ -149,10 +163,19 @@ export class AcpClient {
 
     if (message.id === undefined) {
       if (message.method === "session/update") {
-        try {
-          await this.onUpdate(message.params?.update, message.params?.sessionId)
-        } catch (error) {
-          this.onLog(`session/update handler failed: ${errorMessage(error)}\n`)
+        const update = message.params?.update
+        if (!update) return
+        const handlers = [
+          [this.onUpdate, update, sessionId],
+          [this.onState, update, sessionId],
+          [this.onSubagent, update, sessionId],
+        ]
+        for (const [handler, value, sid] of handlers) {
+          try {
+            await handler(value, sid)
+          } catch (error) {
+            this.onLog(`session/update handler failed: ${errorMessage(error)}\n`)
+          }
         }
       }
       return
@@ -161,7 +184,8 @@ export class AcpClient {
     try {
       switch (message.method) {
         case "session/request_permission": {
-          const outcome = await this.onPermission(message.params ?? {})
+          const params = message.params ?? {}
+          const outcome = await this.onPermission(params)
           reply({ outcome })
           break
         }
@@ -201,7 +225,7 @@ export class AcpClient {
           this.pending.delete(id)
           if (this.sessionId) {
             try {
-              this.notify("session/cancel", { sessionId: this.sessionId })
+              void this.cancelSession(this.sessionId)
             } catch {
               // process may already be gone
             }
@@ -226,14 +250,28 @@ export class AcpClient {
   }
 
   async initialize() {
-    const result = await this.request("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      clientInfo: { name: "opencode-codex-acp-plugin", version: "1.0.0" },
-      clientCapabilities: {
-        fs: { readTextFile: true, writeTextFile: true },
-      },
-    })
-    return result
+    try {
+      const result = await this.request("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        info: {
+          name: "opencode-codex-acp-plugin",
+          title: "OpenCode Codex ACP",
+          version: "1.1.0",
+        },
+      })
+      this.protocolVersion = result?.protocolVersion ?? PROTOCOL_VERSION
+      return result
+    } catch (error) {
+      if (!/Unsupported protocol version|-32022/.test(errorMessage(error))) throw error
+      const result = await this.request("initialize", {
+        protocolVersion: 1,
+        clientInfo: { name: "opencode-codex-acp-plugin", version: "1.1.0" },
+        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+      })
+      this.protocolVersion = 1
+      return result
+    }
   }
 
   async newSession(cwd) {
@@ -244,15 +282,34 @@ export class AcpClient {
   }
 
   async setMode(sessionId, modeId) {
+    if (this.isV2) {
+      return this.request("session/set_config_option", {
+        sessionId,
+        configId: "mode",
+        value: modeId,
+      })
+    }
     return this.request("session/set_mode", { sessionId, modeId })
   }
 
   async prompt(sessionId, text, signal) {
-    return this.request(
-      "session/prompt",
-      { sessionId, prompt: [{ type: "text", text }] },
-      signal,
-    )
+    const params = { sessionId, prompt: [{ type: "text", text }] }
+    if (this.isV2) params.idempotencyKey = randomUUID()
+    return this.request("session/prompt", params, signal)
+  }
+
+  async cancelSession(sessionId) {
+    // ACP v2 defines session/cancel as a notification; v1 uses a request.
+    if (this.isV2) return this.notify("session/cancel", { sessionId })
+    return this.request("session/cancel", { sessionId })
+  }
+
+  async closeSession(sessionId) {
+    try {
+      await this.request("session/close", { sessionId })
+    } catch {
+      // closing is best effort; the process is killed anyway
+    }
   }
 
   _failAll(error) {
