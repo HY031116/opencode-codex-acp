@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // 显式加载插件。仓库放在自动发现路径之外，避免重复加载：
+  // 例如克隆到 ~/opencode-codex-acp，而不是 ~/.config/opencode/plugins/
+  "plugins": [
+    {
+      "package": "C:/Users/Administrator/opencode-codex-acp",
+      "options": {
+        "command": "codex-acp",
+        "approval": "ask",
+        "timeoutMs": 600000
+      }
+    }
+  ],
+
+  // Codex 的工具权限请求走 OpenCode 的 codex action
+  "permissions": [
+    { "action": "codex", "resource": "*", "effect": "ask" }
+  ]
+}

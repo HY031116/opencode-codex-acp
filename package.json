@@ -11,6 +11,9 @@
     "index.js",
     "acp-client.js",
     "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "examples/opencode.jsonc",
     "LICENSE"
   ],
   "keywords": [
@@ -23,5 +26,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/HY031116/opencode-codex-acp.git"
+  },
+  "homepage": "https://github.com/HY031116/opencode-codex-acp#readme",
+  "bugs": {
+    "url": "https://github.com/HY031116/opencode-codex-acp/issues"
   }
 }
