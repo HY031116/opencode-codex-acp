@@ -127,7 +127,24 @@ Codex 那个任务跑完了吗？把它的子代理状态也列出来。
 
 面板会显示所有 Codex 任务的状态、耗时、ACP 版本、最近进度、后台工作、Codex 子代理、错误和完整结果。数据来自服务端 RPC，和 `codex_status` 工具一致。
 
-> 如果使用 OpenCode Desktop 而不是终端，告诉我，我可以再加一个 GUI 面板。
+## OpenCode Desktop 面板
+
+插件也带 GUI 部分（`./gui-experimental`）：
+
+- 侧边栏会出现 **Codex 任务** 面板（也可从侧边栏 `+` 菜单打开）
+- 命令面板搜索 **Open Codex tasks**，或在输入框用 `/codex-status`
+- 面板每 3 秒刷新一次，显示状态、耗时、进度、后台工作、子代理、错误和结果
+
+GUI 是预构建 bundle（`dist/gui-experimental.cjs`）。源码在 `src/gui.tsx`，用 Vite preset 构建：
+
+```bash
+npm install
+npx vite build
+```
+
+改动 GUI 后重新构建即可；Desktop 检测到 bundle 变化会重载 GUI。开发依赖（`vite`、`vite-plugin-solid`、`solid-js`、`@opencode/plugin`）只在构建时需要，不会进入运行时——GUI 运行时由 Desktop 提供 SDK。
+
+> GUI 从全局 `opencode.json(c)` 的插件列表加载，所以该插件要在全局配置里（自动发现目录也满足）。
 
 ## 工具参数
 
@@ -212,6 +229,11 @@ Codex 的权限请求会转成 OpenCode 的 `codex` action（兼容 ACP v2 的 `
 .
 ├── index.js          # 插件入口：四个工具、子代理、任务注册表、状态机
 ├── acp-client.js     # ACP v2（含 v1 回退）stdio 客户端
+├── rpc.js            # 服务端 / TUI / GUI 共享 RPC 契约
+├── tui.js            # TUI 状态面板命令
+├── src/gui.tsx       # Desktop GUI 面板源码
+├── vite.config.ts    # GUI bundle 构建配置
+├── dist/gui-experimental.cjs  # 预构建 GUI bundle
 ├── package.json
 ├── examples/opencode.jsonc
 ├── README.md
@@ -227,9 +249,11 @@ git clone https://github.com/HY031116/opencode-codex-acp.git
 cd opencode-codex-acp
 node --check index.js
 node --check acp-client.js
+npm install
+npx vite build   # 修改 src/gui.tsx 后重建 GUI bundle
 ```
 
-改动保存后 OpenCode 自动热加载，必要时 `/reload`。欢迎 issue 和 PR。
+改动保存后 OpenCode 自动热加载，必要时 `/reload`；GUI 重建后 Desktop 会自动重载。欢迎 issue 和 PR。
 
 ## 许可证
 

@@ -1,25 +1,36 @@
 {
   "name": "opencode-codex-acp",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "OpenCode plugin that delegates background work to OpenAI Codex over ACP v2",
   "type": "module",
   "license": "MIT",
   "exports": {
     ".": "./index.js",
     "./tui": "./tui.js",
-    "./rpc": "./rpc.js"
+    "./rpc": "./rpc.js",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "files": [
     "index.js",
     "acp-client.js",
     "rpc.js",
     "tui.js",
+    "dist/gui-experimental.cjs",
+    "src/gui.tsx",
+    "vite.config.ts",
+    "tsconfig.json",
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
     "examples/opencode.jsonc",
     "LICENSE"
   ],
+  "devDependencies": {
+    "@opencode/plugin": "latest",
+    "solid-js": "^1.9.0",
+    "vite": "^7.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  },
   "keywords": [
     "opencode",
     "opencode-plugin",

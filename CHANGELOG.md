@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## 1.3.0 (2026-12-04)
+
+### Added
+
+- OpenCode Desktop GUI part (`./gui-experimental`): a Codex Tasks side panel with live status, progress, background work, subagents, and results, plus a palette command and `/codex-status` slash command.
+- Solid JSX source (`src/gui.tsx`) and Vite preset config (`vite.config.ts`) to build the prebuilt CommonJS GUI bundle.
+- Build-only dependencies and documentation for rebuilding the GUI.
+
 ## 1.2.0 (2026-12-04)
 
 ### Added

@@ -122,7 +122,24 @@ The package includes a TUI part with a status panel command (restart OpenCode on
 
 The panel shows every Codex task with state, elapsed time, ACP version, recent progress, background work, Codex subagents, errors, and the full result. Data comes from the same server RPC as the `codex_status` tool.
 
-> If you use OpenCode Desktop instead of the terminal, let me know and I can add a GUI panel as well.
+## OpenCode Desktop panel
+
+The package also ships a GUI part (`./gui-experimental`):
+
+- A **Codex Tasks** tab appears in the session side region (also available from the side region's `+` menu)
+- Search **Open Codex tasks** in the command palette, or use `/codex-status`
+- The panel refreshes every 3 seconds and shows state, elapsed time, progress, background work, subagents, errors, and results
+
+The GUI is a prebuilt bundle (`dist/gui-experimental.cjs`). Source is `src/gui.tsx`, built with the Vite preset:
+
+```bash
+npm install
+npx vite build
+```
+
+Rebuild after GUI changes; Desktop reloads the GUI when the bundle changes. Dev dependencies (`vite`, `vite-plugin-solid`, `solid-js`, `@opencode/plugin`) are build-only — the SDK is provided by Desktop at runtime.
+
+> The GUI loads from the global `opencode.json(c)` plugin list, so keep the plugin globally configured (the discovery directory works too).
 
 ## Tool parameters
 
