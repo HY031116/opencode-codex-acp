@@ -1,0 +1,27 @@
+{
+  "name": "opencode-codex-acp",
+  "version": "1.0.0",
+  "description": "OpenCode plugin that delegates tasks to OpenAI Codex over ACP",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "acp-client.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "acp",
+    "agent-client-protocol",
+    "codex"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HY031116/opencode-codex-acp.git"
+  }
+}
