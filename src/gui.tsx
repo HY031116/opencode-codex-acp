@@ -1,5 +1,5 @@
 import { For, createSignal, onCleanup, onMount } from "solid-js"
-import { Command, Panel, Plugin, type PanelTab, usePlugin } from "@opencode/plugin/gui"
+import { Command, MenuItem, Panel, Plugin, type MenuItem as MenuItemView, type PanelTab, usePlugin } from "@opencode/plugin/gui"
 import { Rpc } from "@opencode/plugin/rpc"
 import { defineCodexRpc } from "../rpc.js"
 
@@ -102,6 +102,7 @@ export default Plugin.define({
   i18n: {
     en: {
       "command.open": "Open Codex tasks",
+      "menu.open": "Codex tasks",
       "panel.title": "Codex Tasks",
       "panel.refresh": "Refresh",
       "panel.refreshing": "Refreshing",
@@ -114,6 +115,7 @@ export default Plugin.define({
     },
     zh: {
       "command.open": "打开 Codex 任务面板",
+      "menu.open": "Codex 任务",
       "panel.title": "Codex 任务",
       "panel.refresh": "刷新",
       "panel.refreshing": "刷新中",
@@ -151,15 +153,32 @@ export default Plugin.define({
       render: () => <CodexPanel />,
     })
 
+    const openPanel = () => {
+      const session = ctx.sessions.current()
+      if (session) ctx.layout.open(`${ctx.id}:codex`, session)
+    }
+
     ctx.add(Command, () => ({
       id: "open",
       title: ctx.t("command.open"),
       keywords: "codex acp tasks status",
       slash: { name: "codex-status" },
-      run: () => {
-        const session = ctx.sessions.current()
-        if (session) ctx.layout.open(`${ctx.id}:codex`, session)
-      },
+      run: openPanel,
     }))
+
+    // A launcher in the side region's "+" menu and in New tab view. Without
+    // this, Panel.list only sees tabs already stored on the session.
+    ctx.add(MenuItem, (): MenuItemView => {
+      const session = ctx.sessions.current()
+      return {
+        menu: "session.panel",
+        id: "open",
+        title: ctx.t("menu.open"),
+        icon: "terminal",
+        keybind: `${ctx.id}.open`,
+        opened: !!session && ctx.layout.state(`${ctx.id}:codex`, session) !== "closed",
+        run: openPanel,
+      }
+    })
   },
 })

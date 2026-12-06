@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## 1.3.1 (2026-12-06)
+
+### Fixed
+
+- Added a `session.panel` launcher so the Codex Tasks tab can be opened from the side region's **+** menu / New tab view. Previously the panel only rendered once a tab was already stored on the session.
+
 ## 1.3.0 (2026-12-04)
 
 ### Added
