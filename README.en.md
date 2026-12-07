@@ -126,9 +126,10 @@ The panel shows every Codex task with state, elapsed time, ACP version, recent p
 
 The package also ships a GUI part (`./gui-experimental`):
 
+- A **composer pill** above the input box shows the current session's Codex task count and state; click it to see each task, click a row to open the panel
 - A **Codex Tasks** tab appears in the session side region (also available from the side region's `+` menu)
 - Search **Open Codex tasks** in the command palette, or use `/codex-status`
-- The panel refreshes every 3 seconds and shows state, elapsed time, progress, background work, subagents, errors, and results
+- The panel refreshes every 2 seconds and shows state, elapsed time, progress, background work, subagents, errors, and results
 
 The GUI is a prebuilt bundle (`dist/gui-experimental.cjs`). Source is `src/gui.tsx`, built with the Vite preset:
 

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## 1.4.0 (2026-12-07)
+
+### Added
+
+- Desktop composer pill showing live Codex task status above the input box, with per-task rows that open the panel.
+- Shared polling state between the composer pill and the side panel; refresh interval lowered to 2 seconds.
+
 ## 1.3.1 (2026-12-06)
 
 ### Fixed
