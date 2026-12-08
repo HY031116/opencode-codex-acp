@@ -156,17 +156,38 @@ export default Plugin.define({
     const [tasks, setTasks] = createSignal<Task[]>([])
     const [error, setError] = createSignal("")
     const [refreshing, setRefreshing] = createSignal(false)
+    let disposed = false
 
     async function refresh() {
       if (refreshing()) return
       setRefreshing(true)
       try {
-        const result: any = await ctx.client.rpc(CodexRpc).list({})
-        const list = result?.tasks ?? result?.output?.tasks ?? result?.data?.tasks ?? []
-        setTasks(list)
-        setError("")
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
+        for (let attempt = 0; !disposed; attempt++) {
+          const directory = ctx.sessions.current()?.location?.directory
+          if (!directory) return
+
+          try {
+            const result: any = await ctx.client.rpc(CodexRpc).list({}, { location: { directory } })
+            if (disposed) return
+            const list = result?.tasks ?? result?.output?.tasks ?? result?.data?.tasks ?? []
+            setTasks(list)
+            setError("")
+            return
+          } catch (cause) {
+            if (disposed) return
+            const failure = typeof cause === "object" && cause !== null ? cause : undefined
+            const type = failure && "type" in failure && typeof failure.type === "string" ? failure.type : ""
+            if (type === "rpc.unavailable" && attempt < 3) {
+              await new Promise<void>((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+              continue
+            }
+
+            const message =
+              failure && "message" in failure && typeof failure.message === "string" ? failure.message : String(cause)
+            setError(type ? `${type}: ${message}` : message)
+            return
+          }
+        }
       } finally {
         setRefreshing(false)
       }
@@ -253,6 +274,9 @@ export default Plugin.define({
       },
     })
 
-    return () => clearInterval(timer)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
   },
 })
